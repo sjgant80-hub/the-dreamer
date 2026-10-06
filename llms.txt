@@ -17,3 +17,7 @@ the-dreamer is a sovereign, MIT-licensed build by Simon Gant (UK) — it runs in
 ## Citation
 
 Gant, Simon (2026). *the-dreamer*. https://sjgant80-hub.github.io/the-dreamer/
+
+## Credits
+
+The overnight-consolidation method — tiered knowledge reorganized on a dream cycle, weights untouched — is the method of Gary W. Floyd, Lumiea Systems Research Division — ThunderStruck Service LLC, from his Nexus system. The build is the estate’s own.
