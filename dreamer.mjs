@@ -20,6 +20,31 @@ const FUNCTIONAL = new Set(['is', 'color', 'location', 'status']); // one value 
 const GENERALIZABLE = new Set(['can', 'eats', 'has', 'lives']);  // shared across a class → a rule for the class
 const NEG = { can: 'cannot', eats: 'noteats', has: 'nothas', lives: 'notlives' };   // explicit negatives override rules
 const key = (s, p, o) => `${s}${p}${o}`;
+// export the single-valued grouping keyer (control-char separator) so a caller can build a `ruled` map
+// with the EXACT same key, plus the fact keyer. (SOH \u0001 cannot occur in a fact.)
+export const funcKey = (s, p) => s + String.fromCharCode(1) + p;
+export const factKey = (s, p, o) => key(s, p, o);
+
+// Apply the owner's rulings to the store's single-valued groups: the committed value WINS its (subject,
+// predicate) group (un-superseded), every other value LOSES. Ground truth, over evidence. `ruled` is
+// funcKey(s,p) -> the committed value. Returns how many facts changed.
+export function applyRuled(store, ruled) {
+  const ruledMap = ruled instanceof Map ? ruled : null;
+  const facts = store && store.facts;
+  if (!ruledMap || !facts || typeof facts.values !== 'function') return 0;
+  const byFunc = new Map();
+  for (const f of facts.values()) { if (!f || f.inferred || !FUNCTIONAL.has(f.p)) continue; const g = funcKey(f.s, f.p); (byFunc.get(g) || byFunc.set(g, []).get(g)).push(f); }
+  let changed = 0;
+  for (const [g, group] of byFunc) {
+    const ruledO = ruledMap.get(g);
+    if (ruledO == null) continue;
+    for (const f of group) {
+      if (f.o === ruledO) { if (f.superseded) { f.superseded = false; changed++; } }
+      else if (!f.superseded) { f.superseded = true; changed++; }
+    }
+  }
+  return changed;
+}
 
 // ── an empty consolidated store ──
 export function emptyStore() {
@@ -65,7 +90,7 @@ export function closure(store, subject, pred = 'isa') {
 }
 
 // ── THE DREAM CYCLE — one night of sleep ──
-export function dreamCycle(store, { minInstances = 2 } = {}) {
+export function dreamCycle(store, { minInstances = 2, ruled = null } = {}) {
   const report = { day: store.day, merged: 0, transitive: 0, generalized: 0, contradictions: 0, pruned: 0, edges: 0, rules: [] };
 
   // 1 · REPLAY + CONSOLIDATE — merge is already done in ingest (evidence counts). Count the compression achieved.
@@ -76,8 +101,13 @@ export function dreamCycle(store, { minInstances = 2 } = {}) {
   //     newest wins ties. The losers are marked superseded (kept for provenance, ignored at recall). Evidence over
   //     recency: 4× "sky is blue" beats a single late "sky is grey".
   const byFunc = new Map();
-  for (const f of store.facts.values()) { if (f.inferred || !FUNCTIONAL.has(f.p)) continue; const g = `${f.s}${f.p}`; (byFunc.get(g) || byFunc.set(g, []).get(g)).push(f); }
-  for (const group of byFunc.values()) {
+  for (const f of store.facts.values()) { if (f.inferred || !FUNCTIONAL.has(f.p)) continue; const g = funcKey(f.s, f.p); (byFunc.get(g) || byFunc.set(g, []).get(g)).push(f); }
+  // THE OWNER'S RULING OUTRANKS THE EVIDENCE COUNT: applyRuled makes each committed value win its group
+  // (un-superseded), so a commit never leaves a group with no standing value; those groups skip the settle.
+  const ruledMap = ruled instanceof Map ? ruled : null;
+  report.contradictions += applyRuled(store, ruledMap);
+  for (const [g, group] of byFunc) {
+    if (ruledMap && ruledMap.get(g) != null) continue;
     if (group.length < 2) continue;
     const score = f => f.conf * f.evidence;
     group.sort((a, b) => score(b) - score(a) || b.lastDay - a.lastDay);
@@ -208,4 +238,4 @@ export function score(store, queries, fn) {
   return { correct, total: queries.length, hits };
 }
 
-export default { emptyStore, ingest, dreamCycle, sleep, closure, answerRaw, answerDream, answerAll, score };
+export default { emptyStore, ingest, dreamCycle, sleep, closure, answerRaw, answerDream, answerAll, score, funcKey, factKey, applyRuled };

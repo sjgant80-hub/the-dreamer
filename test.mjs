@@ -4,7 +4,7 @@
 // (generalization, transitivity, evidence-over-recency). Same information in, accuracy UP. That is memory acting
 // like learning. Plus the honesty guard: an overnight generalization NEVER overrides a specific counter-fact.
 import { readFileSync } from 'node:fs';
-import { emptyStore, ingest, dreamCycle, sleep, closure, answerRaw, answerDream, answerAll, score } from './dreamer.mjs';
+import { emptyStore, ingest, dreamCycle, sleep, closure, answerRaw, answerDream, answerAll, score, funcKey, applyRuled } from './dreamer.mjs';
 
 let pass = 0, fail = 0;
 const ok = (c, m) => { c ? pass++ : fail++; console.log((c ? '  ✓ ' : '  ✗ FAIL ') + m); };
@@ -206,6 +206,35 @@ console.log('\n=== §K · EVIDENCE-OVER-RECENCY holds even when every fact is su
   st.facts.set('sky|is|grey', { s: 'sky', p: 'is', o: 'grey', conf: 1, evidence: 11, firstDay: 1, lastDay: 2, inferred: false, superseded: true, provenance: [] });
   st.facts.set('sky|is|blue', { s: 'sky', p: 'is', o: 'blue', conf: 1, evidence: 4, firstDay: 1, lastDay: 3, inferred: false, superseded: true, provenance: [] });
   ok(answerDream(st, { s: 'sky', p: 'is' }) === 'grey', 'all-superseded (s,p): the functional fallback answers by EVIDENCE (grey, ev 11) not recency (blue, day 3) — pins the (score || lastDay) tiebreak');
+}
+
+// ── THE OWNER'S RULING OUTRANKS THE EVIDENCE COUNT (dreamCycle ruled / applyRuled) ──
+{
+  const st = emptyStore();
+  ingest(st, [{ s: "doc", p: "status", o: "draft" }, { s: "doc", p: "status", o: "draft" }, { s: "doc", p: "status", o: "draft" }], 1);
+  dreamCycle(st);
+  ok(answerDream(st, { s: "doc", p: "status" }) === "draft", "without a ruling, the best-evidenced value (draft x3) stands");
+  ingest(st, [{ s: "doc", p: "status", o: "live" }], 2);
+  dreamCycle(st, { ruled: new Map([[funcKey("doc", "status"), "live"]]) });
+  ok(answerDream(st, { s: "doc", p: "status" }) === "live", "the committed value WINS over the evidence count");
+}
+{
+  const st = emptyStore();
+  st.facts.set("a", { s: "x", p: "is", o: "one", conf: 1, evidence: 1, superseded: true, inferred: false });
+  st.facts.set("b", { s: "x", p: "is", o: "two", conf: 1, evidence: 9, superseded: true, inferred: false });
+  const n = applyRuled(st, new Map([[funcKey("x", "is"), "one"]]));
+  ok(st.facts.get("a").superseded === false, "applyRuled UN-supersedes the ruled value (nothing left with no standing value)");
+  ok(st.facts.get("b").superseded === true && n >= 1, "the other value loses");
+  ok(applyRuled(st, null) === 0, "applyRuled is a no-op on a non-Map ruling");
+  ok(applyRuled({}, new Map([[funcKey("x","is"),"one"]])) === 0, "applyRuled is a no-op on a store with no facts");
+  {
+    const s2 = emptyStore();
+    s2.facts.set("h", { s: "q", p: "location", o: "home", inferred: false, superseded: false });
+    s2.facts.set("a", { s: "q", p: "location", o: "away", inferred: true, superseded: false });
+    s2.facts.set("bad", null);
+    ok(applyRuled(s2, new Map([[funcKey("q","location"),"home"]])) >= 0, "applyRuled survives a null fact entry");
+    ok(s2.facts.get("a").superseded === false, "an INFERRED clashing value is left alone by a ruling");
+  }
 }
 
 const done = fail === 0;

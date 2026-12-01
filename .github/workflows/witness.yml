@@ -12,4 +12,4 @@ jobs:
       - name: witness mutation gate (must be clean)
         run: |
           git clone --depth 1 https://github.com/sjgant80-hub/witness.git .witness
-          node .witness/witness.mjs mutate dreamer.mjs --cap 200 --baseline witness.baseline.json --test node test.mjs
+          node .witness/witness.mjs mutate dreamer.mjs --cap 200 --timeout 60000 --baseline witness.baseline.json --test node test.mjs
