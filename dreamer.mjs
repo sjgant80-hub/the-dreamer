@@ -89,6 +89,7 @@ export function dreamCycle(store, { minInstances = 2 } = {}) {
   for (const p of TRANSITIVE) {
     const subs = new Set([...store.facts.values()].filter(f => f.p === p && !f.superseded).map(f => f.s));
     for (const s of subs) for (const o of closure(store, s, p)) {
+      if (o === s) continue;                             // never infer x-p-x: a cycle (a→b→a) is not evidence that a is part of itself
       const k = key(s, p, o);
       if (!store.facts.has(k)) { store.facts.set(k, { s, p, o, conf: 0.9, evidence: 1, firstDay: store.day, lastDay: store.day, inferred: true, superseded: false, provenance: [`${p}-closure`] }); report.transitive++; }
     }

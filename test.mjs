@@ -51,6 +51,8 @@ const rep = sleep(mind, DAY1);   // ingest + dream
 {
   ok(rep.generalized >= 1 && rep.rules.some(r => r.startsWith('bird can fly')), `it FORMED a rule that lived in no single memory: ${rep.rules.find(r => r.startsWith('bird can fly')) || '(none)'}`);
   ok(rep.transitive >= 1, `it wired transitive links (${rep.transitive}) — e.g. robin → bird → animal`);
+  // ⚑ a cycle must NOT become a self-loop: x related y, y related x does not infer "x is part of x"
+  { const cyc = emptyStore(); sleep(cyc, [{ s: 'cod', p: 'related', o: 'herring' }, { s: 'herring', p: 'related', o: 'cod' }]); ok([...cyc.facts.values()].filter(f => f.s === f.o).length === 0, 'a cycle infers no x-p-x self-loop'); }
   ok(rep.contradictions >= 1, `it resolved ${rep.contradictions} contradiction(s) by evidence (blue over grey)`);
   ok(rep.pruned >= 1, `it forgot ${rep.pruned} piece(s) of noise`);
 }
