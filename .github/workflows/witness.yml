@@ -9,6 +9,14 @@ jobs:
         with: { node-version: '20' }
       - name: assertion suite (must be green)
         run: node test.mjs
+      - name: cache name must match the kernel hash (a kernel change forces a cache bump)
+        run: |
+          H=$(sha256sum dreamer.mjs | cut -c1-8)
+          echo "dreamer.mjs hash: $H"
+          grep -q "dreamer.mjs?v=$H" index.html || { echo "index.html does not reference dreamer.mjs?v=$H — bump the cache"; exit 1; }
+          grep -q "the-dreamer-$H" sw.js || { echo "sw.js cache name is not the-dreamer-$H — bump the cache"; exit 1; }
+          grep -q "dreamer.mjs?v=$H" sw.js || { echo "sw.js does not reference dreamer.mjs?v=$H — bump the cache"; exit 1; }
+          echo "cache name matches the kernel hash."
       - name: witness mutation gate (must be clean)
         run: |
           git clone --depth 1 https://github.com/sjgant80-hub/witness.git .witness

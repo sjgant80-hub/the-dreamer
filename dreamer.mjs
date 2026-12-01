@@ -38,6 +38,7 @@ export function applyRuled(store, ruled) {
   for (const [g, group] of byFunc) {
     const ruledO = ruledMap.get(g);
     if (ruledO == null) continue;
+    if (!group.some((f) => f.o === ruledO)) continue;   // K3: the ruled value is not in the store -> leave the group ALONE
     for (const f of group) {
       if (f.o === ruledO) { if (f.superseded) { f.superseded = false; changed++; } }
       else if (!f.superseded) { f.superseded = true; changed++; }
@@ -111,6 +112,7 @@ export function dreamCycle(store, { minInstances = 2, ruled = null } = {}) {
     if (group.length < 2) continue;
     const score = f => f.conf * f.evidence;
     group.sort((a, b) => score(b) - score(a) || b.lastDay - a.lastDay);
+    if (group[0].superseded) { group[0].superseded = false; report.contradictions++; }   // K1: the winner STANDS (un-superseded)
     for (let i = 1; i < group.length; i++) if (!group[i].superseded) { group[i].superseded = true; report.contradictions++; }
   }
 

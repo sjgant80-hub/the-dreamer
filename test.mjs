@@ -225,6 +225,24 @@ console.log('\n=== §K · EVIDENCE-OVER-RECENCY holds even when every fact is su
   const n = applyRuled(st, new Map([[funcKey("x", "is"), "one"]]));
   ok(st.facts.get("a").superseded === false, "applyRuled UN-supersedes the ruled value (nothing left with no standing value)");
   ok(st.facts.get("b").superseded === true && n >= 1, "the other value loses");
+}
+// K1 — a value that LOST and later overtakes on evidence stands again (the winner is un-superseded)
+{
+  const st = emptyStore(); st.day = 10;
+  st.facts.set("p", { s: "sky", p: "is", o: "blue", conf: 1, evidence: 2, firstDay: 1, lastDay: 2, inferred: false, superseded: true });
+  st.facts.set("q", { s: "sky", p: "is", o: "grey", conf: 1, evidence: 5, firstDay: 3, lastDay: 9, inferred: false, superseded: true });
+  st.subjects.set("sky", { id: "sky", episodes: [], degree: 0 });
+  dreamCycle(st);
+  ok(st.facts.get("q").superseded === false, "K1: the evidence winner (grey) STANDS even after it was marked");
+  ok(st.facts.get("p").superseded === true, "K1: the loser stays superseded");
+}
+// K3 — a ruling for a value the store does not hold leaves the group ALONE
+{
+  const st = emptyStore();
+  st.facts.set("a", { s: "x", p: "status", o: "aa", conf: 1, evidence: 1, inferred: false, superseded: false });
+  st.facts.set("b", { s: "x", p: "status", o: "bb", conf: 1, evidence: 1, inferred: false, superseded: false });
+  applyRuled(st, new Map([[funcKey("x", "status"), "cc"]]));
+  ok(st.facts.get("a").superseded === false && st.facts.get("b").superseded === false, "K3: neither value is superseded for a ruled value not in the store");
   ok(applyRuled(st, null) === 0, "applyRuled is a no-op on a non-Map ruling");
   ok(applyRuled({}, new Map([[funcKey("x","is"),"one"]])) === 0, "applyRuled is a no-op on a store with no facts");
   {
