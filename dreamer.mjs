@@ -47,6 +47,36 @@ export function applyRuled(store, ruled) {
   return changed;
 }
 
+// SETTLE every single-valued (subject,predicate) group so EXACTLY ONE value stands, by this order of authority:
+//   1. the owner's committed value WINS (applyRuled), if it is present (K3 leaves an absent-value group alone);
+//   2. a REJECTED value NEVER wins -- it is excluded from the contest and superseded;
+//   3. otherwise the highest-evidence value wins and STANDS (un-superseded -- K1).
+// This is the one place the invariant lives, so dreamCycle and a caller's own after-the-night step can both call it
+// and a reverted night still ends with a standing winner. `rejected` is a Set of `${s}|${p}|${o}` triples.
+export function settle(store, { ruled = null, rejected = null } = {}) {
+  const ruledMap = ruled instanceof Map ? ruled : null;
+  const rej = rejected instanceof Set ? rejected : null;
+  let changed = applyRuled(store, ruledMap);
+  const facts = store && store.facts;
+  if (!facts || typeof facts.values !== 'function') return changed;
+  const byFunc = new Map();
+  for (const f of facts.values()) { if (!f || f.inferred || !FUNCTIONAL.has(f.p)) continue; const g = funcKey(f.s, f.p); (byFunc.get(g) || byFunc.set(g, []).get(g)).push(f); }
+  for (const [g, group] of byFunc) {
+    if (ruledMap && ruledMap.get(g) != null) continue;   // the owner ruled on this group -> applyRuled owns it (K3-safe)
+    const eligible = rej ? group.filter((f) => !rej.has(`${f.s}|${f.p}|${f.o}`)) : group;
+    if (eligible.length === 0) { for (const f of group) if (!f.superseded) { f.superseded = true; changed++; } continue; }  // all rejected -> all lose
+    // M2: EVERY group with an eligible value ends with a standing winner -- including a group of one, whose single
+    // eligible value must be un-marked if it was left superseded. So no length<2 skip: the winner logic covers it.
+    const score = (f) => f.conf * f.evidence;
+    const winner = [...eligible].sort((a, b) => score(b) - score(a) || b.lastDay - a.lastDay)[0];
+    for (const f of group) {
+      if (f === winner) { if (f.superseded) { f.superseded = false; changed++; } }
+      else if (!f.superseded) { f.superseded = true; changed++; }
+    }
+  }
+  return changed;
+}
+
 // ── an empty consolidated store ──
 export function emptyStore() {
   return { facts: new Map(), subjects: new Map(), edges: [], day: 0, log: [] };
@@ -91,7 +121,7 @@ export function closure(store, subject, pred = 'isa') {
 }
 
 // ── THE DREAM CYCLE — one night of sleep ──
-export function dreamCycle(store, { minInstances = 2, ruled = null } = {}) {
+export function dreamCycle(store, { minInstances = 2, ruled = null, rejected = null } = {}) {
   const report = { day: store.day, merged: 0, transitive: 0, generalized: 0, contradictions: 0, pruned: 0, edges: 0, rules: [] };
 
   // 1 · REPLAY + CONSOLIDATE — merge is already done in ingest (evidence counts). Count the compression achieved.
@@ -101,20 +131,10 @@ export function dreamCycle(store, { minInstances = 2, ruled = null } = {}) {
   // 2 · RESOLVE CONTRADICTIONS — for FUNCTIONAL predicates a subject should hold ONE value; keep the best-evidenced,
   //     newest wins ties. The losers are marked superseded (kept for provenance, ignored at recall). Evidence over
   //     recency: 4× "sky is blue" beats a single late "sky is grey".
-  const byFunc = new Map();
-  for (const f of store.facts.values()) { if (f.inferred || !FUNCTIONAL.has(f.p)) continue; const g = funcKey(f.s, f.p); (byFunc.get(g) || byFunc.set(g, []).get(g)).push(f); }
-  // THE OWNER'S RULING OUTRANKS THE EVIDENCE COUNT: applyRuled makes each committed value win its group
-  // (un-superseded), so a commit never leaves a group with no standing value; those groups skip the settle.
-  const ruledMap = ruled instanceof Map ? ruled : null;
-  report.contradictions += applyRuled(store, ruledMap);
-  for (const [g, group] of byFunc) {
-    if (ruledMap && ruledMap.get(g) != null) continue;
-    if (group.length < 2) continue;
-    const score = f => f.conf * f.evidence;
-    group.sort((a, b) => score(b) - score(a) || b.lastDay - a.lastDay);
-    if (group[0].superseded) { group[0].superseded = false; report.contradictions++; }   // K1: the winner STANDS (un-superseded)
-    for (let i = 1; i < group.length; i++) if (!group[i].superseded) { group[i].superseded = true; report.contradictions++; }
-  }
+  //   THE DREAM ITSELF HONOURS THE RULINGS (M1): without this, the dream settles a ruled group by evidence and a
+  //   later safety check that holds the ruled value would revert every night that learns. settle() is the one place
+  //   the rule lives (ruling wins; a rejected value never wins; otherwise the best evidence stands).
+  report.contradictions += settle(store, { ruled, rejected });
 
   // 3 · LINK (typed edges) + TRANSITIVE closure (REM bridge #1): materialize inferred transitive facts so tomorrow
   //     a→c is one hop. e.g. robin isa bird, bird isa animal ⟹ robin isa animal.
@@ -240,4 +260,4 @@ export function score(store, queries, fn) {
   return { correct, total: queries.length, hits };
 }
 
-export default { emptyStore, ingest, dreamCycle, sleep, closure, answerRaw, answerDream, answerAll, score, funcKey, factKey, applyRuled };
+export default { emptyStore, ingest, dreamCycle, sleep, closure, answerRaw, answerDream, answerAll, score, funcKey, factKey, applyRuled, settle };

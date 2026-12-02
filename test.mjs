@@ -4,7 +4,7 @@
 // (generalization, transitivity, evidence-over-recency). Same information in, accuracy UP. That is memory acting
 // like learning. Plus the honesty guard: an overnight generalization NEVER overrides a specific counter-fact.
 import { readFileSync } from 'node:fs';
-import { emptyStore, ingest, dreamCycle, sleep, closure, answerRaw, answerDream, answerAll, score, funcKey, applyRuled } from './dreamer.mjs';
+import { emptyStore, ingest, dreamCycle, sleep, closure, answerRaw, answerDream, answerAll, score, funcKey, applyRuled, settle } from './dreamer.mjs';
 
 let pass = 0, fail = 0;
 const ok = (c, m) => { c ? pass++ : fail++; console.log((c ? '  ✓ ' : '  ✗ FAIL ') + m); };
@@ -253,6 +253,76 @@ console.log('\n=== §K · EVIDENCE-OVER-RECENCY holds even when every fact is su
     ok(applyRuled(s2, new Map([[funcKey("q","location"),"home"]])) >= 0, "applyRuled survives a null fact entry");
     ok(s2.facts.get("a").superseded === false, "an INFERRED clashing value is left alone by a ruling");
   }
+}
+
+// ── SETTLE — exactly one value stands in every single-valued group: the ruling wins; a rejected value never wins;
+//    otherwise the best evidence stands (and the newer value breaks a tie). Ported from si-didy's own tests. ──
+{
+  const two = () => {
+    const s = emptyStore(); s.day = 5;
+    s.facts.set("d", { s: "witness", p: "status", o: "draft", conf: 1, evidence: 3, firstDay: 1, lastDay: 4, inferred: false, superseded: false });
+    s.facts.set("l", { s: "witness", p: "status", o: "live", conf: 1, evidence: 1, firstDay: 5, lastDay: 5, inferred: false, superseded: false });
+    return s;
+  };
+  const R = (o) => new Map([[funcKey("witness", "status"), o]]);
+  { const s = two(); settle(s, { ruled: R("live") });
+    ok(s.facts.get("l").superseded === false && s.facts.get("d").superseded === true, "settle: a ruling wins over a better-evidenced value"); }
+  { const s = two(); s.facts.get("l").superseded = true; settle(s, { ruled: R("live") });
+    ok(s.facts.get("l").superseded === false, "settle: a ruling un-marks a value a prior night had marked"); }
+  { const s = two(); s.facts.get("d").superseded = true; s.facts.get("l").superseded = true; settle(s, { ruled: R("live") });
+    const up = [...s.facts.values()].filter((f) => !f.superseded);
+    ok(up.length === 1 && up[0].o === "live", "settle: under a ruling the group never ends with no standing value"); }
+  { const s = two(); settle(s, { ruled: R("archived") });
+    ok(s.facts.get("d").superseded === false && s.facts.get("l").superseded === false, "settle K3: a ruling for an absent value leaves the group alone"); }
+  { const s = two(); settle(s, { ruled: { wrong: "live" } });
+    ok(s.facts.get("d").superseded === false && s.facts.get("l").superseded === true, "settle: a ruling that is not a Map is ignored; the evidence decides"); }
+  // a REJECTED value never wins, even with the most evidence
+  { const s = emptyStore();
+    s.facts.set("g", { s: "q", p: "status", o: "good", conf: 1, evidence: 1, lastDay: 1, inferred: false, superseded: true });
+    s.facts.set("b", { s: "q", p: "status", o: "bad", conf: 1, evidence: 9, lastDay: 9, inferred: false, superseded: false });
+    settle(s, { rejected: new Set(["q|status|bad"]) });
+    ok(s.facts.get("b").superseded === true && s.facts.get("g").superseded === false, "settle: a rejected value never wins, even with the most evidence"); }
+  { const s = emptyStore();
+    s.facts.set("a", { s: "q", p: "status", o: "a", conf: 1, evidence: 2, inferred: false, superseded: false });
+    s.facts.set("b", { s: "q", p: "status", o: "b", conf: 1, evidence: 1, inferred: false, superseded: false });
+    settle(s, { rejected: new Set(["q|status|a", "q|status|b"]) });
+    ok(s.facts.get("a").superseded === true && s.facts.get("b").superseded === true, "settle: when every value is rejected, every value loses"); }
+  { const s = emptyStore(); s.facts.set("g", { s: "q", p: "status", o: "good", conf: 1, evidence: 1, inferred: false, superseded: false });
+    settle(s, { rejected: ["q|status|good"] });
+    ok(s.facts.get("g").superseded === false, "settle: a rejected list that is not a Set is ignored"); }
+  // M2 — a group of one still gets a standing winner; a lone rejected value stays down
+  { const s = emptyStore(); s.facts.set("x", { s: "q", p: "status", o: "only", conf: 1, evidence: 1, inferred: false, superseded: true });
+    settle(s, {}); ok(s.facts.get("x").superseded === false, "settle M2: a lone value left superseded is un-marked"); }
+  { const s = emptyStore(); s.facts.set("y", { s: "q", p: "status", o: "bad", conf: 1, evidence: 1, inferred: false, superseded: false });
+    settle(s, { rejected: new Set(["q|status|bad"]) }); ok(s.facts.get("y").superseded === true, "settle M2: a lone rejected value stays down"); }
+  // evidence, ties, inferred facts, non-single-valued predicates
+  { const s = emptyStore();
+    s.facts.set("h", { s: "q", p: "location", o: "home", conf: 1, evidence: 2, inferred: false, superseded: true });
+    s.facts.set("a", { s: "q", p: "location", o: "away", conf: 1, evidence: 1, inferred: false, superseded: false });
+    s.facts.set("d", { s: "q", p: "location", o: "dream", conf: 1, evidence: 9, inferred: true, superseded: false });
+    settle(s, {});
+    ok(s.facts.get("h").superseded === false && s.facts.get("a").superseded === true, "settle: the stated evidence winner stands, the loser is marked");
+    ok(s.facts.get("d").superseded === false, "settle: an INFERRED value is not part of the contest"); }
+  { const s = emptyStore();
+    s.facts.set("o", { s: "q", p: "is", o: "old", conf: 1, evidence: 2, lastDay: 1, inferred: false, superseded: false });
+    s.facts.set("n", { s: "q", p: "is", o: "new", conf: 1, evidence: 2, lastDay: 7, inferred: false, superseded: false });
+    settle(s, {}); ok(s.facts.get("n").superseded === false && s.facts.get("o").superseded === true, "settle: on equal evidence the newer value stands"); }
+  { const s = emptyStore();
+    s.facts.set("c", { s: "q", p: "conf", o: "lo", conf: 0.2, evidence: 9, inferred: false, superseded: false });
+    s.facts.set("k", { s: "q", p: "is", o: "lo", conf: 0.2, evidence: 9, lastDay: 1, inferred: false, superseded: false });
+    s.facts.set("m", { s: "q", p: "is", o: "hi", conf: 1, evidence: 3, lastDay: 1, inferred: false, superseded: false });
+    settle(s, {});
+    ok(s.facts.get("m").superseded === false && s.facts.get("k").superseded === true, "settle: confidence times evidence decides (1x3 beats 0.2x9)");
+    ok(s.facts.get("c").superseded === false, "settle: a predicate that is not single-valued is left alone"); }
+  // the count it returns, idempotence, and the guards
+  { const s = two(); const first = settle(s, {}), second = settle(s, {});
+    ok(first === 1 && second === 0, "settle: it counts what it changed, and a second settle changes nothing (" + first + ", " + second + ")"); }
+  ok(settle(null, {}) === 0 && settle({}, {}) === 0, "settle: safe on a missing store or a store with no facts");
+  { const s = emptyStore(); s.facts.set("h", { s: "q", p: "location", o: "home", conf: 1, evidence: 1, inferred: false, superseded: false }); s.facts.set("bad", null);
+    let threw = false; try { settle(s, {}); } catch { threw = true; } ok(!threw, "settle: a null fact entry does not throw"); }
+  // dreamCycle passes `rejected` through to settle
+  { const s = two(); s.facts.get("l").evidence = 9; dreamCycle(s, { rejected: new Set(["witness|status|live"]) });
+    ok(s.facts.get("l").superseded === true && s.facts.get("d").superseded === false, "dreamCycle: a rejected value loses even with the most evidence"); }
 }
 
 const done = fail === 0;
