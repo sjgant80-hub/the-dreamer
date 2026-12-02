@@ -58,3 +58,7 @@ reorganize, quiz raw-vs-dreamed side by side). Zero-dep, Node + browser, offline
 node test.mjs                 # the proof
 python -m http.server 8080    # then open http://localhost:8080 and press "sleep"
 ```
+
+## Credits
+
+Draws on Distributed Synthetic Intelligence (DSI): Gary W. Floyd, Lumiea Systems Research Division — ThunderStruck Service LLC — "NEXUS — Distributed Synthetic Intelligence: Architecture, Ethics, and the GEP-Native Mind," 2026. Open Defensive Prior Art (Creative Commons).
